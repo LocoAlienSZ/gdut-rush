@@ -1,4 +1,5 @@
-name: Isolated browser multiplayer check
+
+name: Three independent networks
 on:
   push:
     branches: [qa/network-vt-1592ec1]
@@ -19,11 +20,8 @@ jobs:
       fail-fast: false
       matrix:
         location: [host, first, remote]
-        layout: [mixed, separate]
-        exclude:
-          - location: first
-            layout: mixed
-    runs-on: ubuntu-latest
+        profile: [pilot, rough]
+    runs-on: ${{ matrix.location == 'first' && matrix.profile == 'rough' && 'windows-2022' || matrix.location == 'remote' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +31,5 @@ jobs:
       - run: node network-check.cjs
         env:
           LOCATION: ${{ matrix.location }}
-          LAYOUT: ${{ matrix.layout }}
+          PROFILE: ${{ matrix.profile }}
           SCOPE: ${{ needs.test-id.outputs.topic }}
-          CHROME: /usr/bin/google-chrome
