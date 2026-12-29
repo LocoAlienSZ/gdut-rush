@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        location: [pair, remote]
+        location: [host, first, remote]
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:

@@ -1,7 +1,7 @@
 // Disposable end-to-end test. Never subscribe to or publish to the player namespace.
 const http=require('node:http'),fs=require('node:fs');
 const {chromium}=require('playwright-core');
-const pair=process.env.LOCATION==='pair',scope=process.env.SCOPE;
+const pair=process.env.LOCATION==='host',scope=process.env.SCOPE;
 if(!/^[a-f0-9]{56}$/.test(scope))throw Error('Missing isolated test topic');
 const source=fs.readFileSync('index.html','utf8').replace('gdut-rush/cv77/r5/','gdut-rush/qt/'+scope+'/').replace('  new wu();','  Object.assign(window,{app:new wu(),AirRooms,Lobby,LobbyUI,CampusLink});');
 if(source.includes('gdut-rush/cv77/r5/')||!source.includes('gdut-rush/qt/'+scope+'/')||!source.includes('app:new wu()'))throw Error('Missing test instrumentation');
@@ -38,17 +38,26 @@ async function launch(){
  const p=await ctx.newPage();pages.push(p);
  p.on('pageerror',()=>errors++);
  await p.goto('http://127.0.0.1:'+server.address().port);
- await p.evaluate(()=>{
+ await p.evaluate(inject=>{
    window.netEv={};
    const orig=AirRooms.tell;
-   AirRooms.tell=function(s,id,d,...rest){netEv[d.t]=(netEv[d.t]||0)+1;return orig.call(this,s,id,d,...rest)};
+   AirRooms.tell=function(s,id,d,...rest){
+     netEv[d.t]=(netEv[d.t]||0)+1;
+     if(inject&&d.t==='answer'&&!netEv.interrupted){
+       netEv.interrupted=true;
+       const l=LobbyUI.link,edge=l._links.get(0);
+       queueMicrotask(()=>l._lost(edge,'test: interrupted during handshake'));
+       return Promise.resolve();
+     }
+     return orig.call(this,s,id,d,...rest)
+   };
    const conn=CampusLink.prototype._connection;
    CampusLink.prototype._connection=function(e){
      const key='ice-'+e.pc.iceConnectionState;
      netEv[key]=(netEv[key]||0)+1;return conn.call(this,e)
    };
    app.settings.sound=false;app.open('online');
- });
+ },process.env.LOCATION==='remote');
  return p;
 }
 async function join(p,min){
@@ -62,15 +71,22 @@ async function run(){
  const a=await launch();
  await wait(a,()=>!!AirRooms.state?.send,31000);
  if(pair){
-   const b=await launch();await wait(b,()=>!!AirRooms.state?.send,31000);
-   await click(a,'duel');await click(a,'room-new');stage='same network';await join(b,1);
-   await wait(a,()=>LobbyUI.canStart,34000);await snapshot();
+   await click(a,'duel');await click(a,'room-new');stage='first remote';
+   await wait(a,()=>LobbyUI.canStart,110000);await snapshot();
    stage='cross-network guest';
    await wait(a,()=>LobbyUI.canStart&&LobbyUI.link.full,119000);
-   await delay(1300);await snapshot();await click(a,'start');
+   await delay(1300);await snapshot();
+   const exits=await a.evaluate(()=>{
+     const [b,c]=Array.from(LobbyUI.link._links.values());
+     const s=[b.pc.localDescription,b.pc.remoteDescription,c.pc.remoteDescription];
+     const list=s.map(d=>Array.from(d.sdp.matchAll(/a=candidate:\S+ \d+ udp \d+ (\S+) \d+ typ srflx/gi),r=>r[1]));
+     return list.every((xs,i)=>xs.length>0&&xs.every(x=>!list.some((ys,j)=>j!==i&&ys.includes(x))));
+   });
+   console.log('NET_CHECK distinct egress for all three:',exits);await click(a,'start');
  }else{
-   stage='wait for two';await join(a,2);stage='connecting from second VM';
-   await wait(a,()=>LobbyUI.online&&LobbyUI.link.peers.length===2,68000);await snapshot();
+   stage='wait for host';await join(a,process.env.LOCATION==='first'?1:2);stage='connecting from separate VM';
+   await wait(a,()=>LobbyUI.online&&LobbyUI.link.peers.length===2,113000);await snapshot();
+   if(process.env.LOCATION==='remote'&&!await a.evaluate(()=>netEv.interrupted&&netEv.answer>=2))throw Error('Fault not injected');
  }
  stage='load three';
  await Promise.all(pages.map(p=>wait(p,()=>Lobby.match?.ready,45000)));
@@ -82,7 +98,7 @@ async function run(){
    if(!await p.evaluate(()=>Lobby.match?.peers.length===2&&Lobby.match.frame>=30&&(Lobby.match.host?[...Lobby.match.players.values()].every(q=>q.rx>8):Lobby.match.lastRx>8)))throw Error('state')
  }
  if(errors)throw Error('page');
- console.log('PASS',pair?'pair':'remote');
+ console.log('PASS',process.env.LOCATION);
  await delay(4800);
 }
 run().catch(async e=>{console.log('FAIL',stage,e.name,errors);await snapshot();process.exitCode=1}).finally(async()=>{await browser?.close();server.close()});
