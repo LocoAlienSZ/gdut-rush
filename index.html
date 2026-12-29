@@ -3366,11 +3366,13 @@ EscortGroup.init();
     }
     return null;
   }
+  const clearAxes=flightStrips.map(a=>({a,si:Math.sin(a.yaw),co:Math.cos(a.yaw)}));
   function aviationClear(x,z,padding=0){
-    for(const a of flightStrips){
-      const q=stripCoordinates(a,x,z);
-      if(q.along>=-24-padding&&q.along<a.length+64+padding&&Math.abs(q.across)<=a.width/2+5+padding)return true;
-    }return false;
+    for(const {a,si,co} of clearAxes){
+      const dx=x-a.x,dz=z-a.z,along=si*dx-co*dz;
+      if(along>=-24-padding&&along<a.length+64+padding&&Math.abs(co*dx+si*dz)<=a.width/2+5+padding)return true;
+    }
+    return false;
   }
   function prepareFleet(){
     const add=q=>Vo.push({id:Vo.length,y:0,fall:0,...q});
@@ -4825,15 +4827,38 @@ const Cutter={
     Sl = [],
     wl = [],
     Tl = Ls.map((i) => ({ ...Ml(i.points), width: i.width, style: i.style }));
+  // Temporary spatial bins for seeded campus placement, released before play.
+  // Expand bounds by the largest exclusion distance used in each narrow test.
+  const siteBins=()=>{
+    const cells=new Map(),slot=n=>Math.floor(n/32),empty=[];
+    const add=(p,w,d=w)=>{
+      const x1=slot(p.x+w),z1=slot(p.z+d);
+      for(let x=slot(p.x-w);x<=x1;x++){
+        for(let z=slot(p.z-d);z<=z1;z++){
+          const id=x*65536+z;
+          let bucket=cells.get(id);
+          if(!bucket)cells.set(id,bucket=[]);
+          bucket.push(p);
+        }
+      }
+    };
+    return {add,clear:()=>cells.clear(),at:(x,z)=>cells.get(slot(x)*65536+slot(z))||empty};
+  };
+  const sites={blocks:siteBins(),piers:siteBins(),fleet:siteBins(),halls:siteBins(),fields:siteBins(),trees:siteBins()};
+  for(const b of ai)sites.blocks.add(b,b.w*.5+4.5,b.d*.5+4.5);
+  for(const b of Cs)if(b.kind==='pier'||b.kind==='post')sites.piers.add(b,b.w*.5+3.3,b.d*.5+3.3);
+  for(const b of Vo)sites.fleet.add(b,7);
+  for(const b of Qe)sites.halls.add(b,b.w*.5+6,b.d*.5+6);
+  for(const b of Ps)sites.fields.add(b,b.w*.5+6,b.d*.5+6);
   function Pu(i, t, e = 2) {
     return (
       !aviationClear(i,t,.66) &&
-      !ai.some(b=>Math.abs(i-b.x)<b.w*.5+4.5&&Math.abs(t-b.z)<b.d*.5+4.5) &&
-      !Cs.some(b=>(b.kind==='pier'||b.kind==='post')&&Math.abs(i-b.x)<b.w*.5+3.3&&Math.abs(t-b.z)<b.d*.5+3.3) &&
-      !Vo.some((n) => Ht(n, { x: i, z: t }) < (n.mode === 1 ? 3.3 : 6.8)) &&
+      !sites.blocks.at(i,t).some(b=>Math.abs(i-b.x)<b.w*.5+4.5&&Math.abs(t-b.z)<b.d*.5+4.5) &&
+      !sites.piers.at(i,t).some(b=>(b.kind==='pier'||b.kind==='post')&&Math.abs(i-b.x)<b.w*.5+3.3&&Math.abs(t-b.z)<b.d*.5+3.3) &&
+      !sites.fleet.at(i,t).some((n) => Ht(n, { x: i, z: t }) < (n.mode === 1 ? 3.3 : 6.8)) &&
       !Ti(i, t) &&
-      !Qe.some((n) => Math.abs(n.x - i) < n.w / 2 + e && Math.abs(n.z - t) < n.d / 2 + e) &&
-      !Ps.some((n) => Math.abs(n.x - i) < n.w / 2 + e && Math.abs(n.z - t) < n.d / 2 + e) &&
+      !sites.halls.at(i,t).some((n) => Math.abs(n.x - i) < n.w / 2 + e && Math.abs(n.z - t) < n.d / 2 + e) &&
+      !sites.fields.at(i,t).some((n) => Math.abs(n.x - i) < n.w / 2 + e && Math.abs(n.z - t) < n.d / 2 + e) &&
       !Is.some((n) => Ht({ x: i, z: t }, n.target) < 18) &&
       !(i > 361 && i < 443 && t > 81 && t < 180) &&
       !(i > 666 && i < 725 && t > 307 && t < 330) &&
@@ -4842,8 +4867,8 @@ const Cutter={
   }
   function El(i, t, e, n) {
     let s = { x: i, z: t, variant: e, scale: n, spin: je() * oe };
-    if(ai.some(b=>Math.abs(i-b.x)<b.w*.5+3.9&&Math.abs(t-b.z)<b.d*.5+3.9)||aviationClear(i,t,.9))return;
-    (ci.push(s), Cs.push({ x: i, z: t, w: 0.52 * n, d: 0.52 * n, h: 4.5 * n, kind: "tree", owner: s }));
+    if(sites.blocks.at(i,t).some(b=>Math.abs(i-b.x)<b.w*.5+3.9&&Math.abs(t-b.z)<b.d*.5+3.9)||aviationClear(i,t,.9))return;
+    (sites.trees.add(s,9), ci.push(s), Cs.push({ x: i, z: t, w: 0.52 * n, d: 0.52 * n, h: 4.5 * n, kind: "tree", owner: s }));
   }
   for (let i of Tl)
     if (i.style !== "walk")
@@ -4851,7 +4876,7 @@ const Cutter={
         for (let e = 7 + je() * 5, n = 0; e < i.length; e += 15 + je() * 4, n++) {
           let { x: s, z: r, yaw: o } = bl(i, e, t * (i.width / 2 + 3.5 + je() * 1.3));
           !Pu(s, r, 1.1) ||
-            ci.some((a) => (a.x - s) ** 2 + (a.z - r) ** 2 < 42) ||
+            sites.trees.at(s,r).some((a) => (a.x - s) ** 2 + (a.z - r) ** 2 < 42) ||
             (n % 4 === 1 && i.style !== "ring"
               ? (Sl.push({ x: s, z: r, yaw: o, side: t }),
                 n % 8 === 1 && wl.push({ x: s - Math.sin(o) * 3, z: r + Math.cos(o) * 3, yaw: o }))
@@ -4866,7 +4891,7 @@ const Cutter={
     let t = je() * 1992 - 1040,
       e = je() * 1290 - 648;
     !Pu(t, e, 6) ||
-      ci.some((n) => (n.x - t) ** 2 + (n.z - e) ** 2 < 75) ||
+      sites.trees.at(t,e).some((n) => (n.x - t) ** 2 + (n.z - e) ** 2 < 75) ||
       El(t, e, je() > 0.9 ? "bloom" : "green", 0.81 + je() * 0.76);
   }
   for (let [i, t, e] of [
@@ -4879,7 +4904,7 @@ const Cutter={
     [750, 305, "green"],
     [765, 305, "bloom"],
   ])
-    ci.some((n) => Math.hypot(n.x - i, n.z - t) < 6) || El(i, t, e, 0.98);
+    sites.trees.at(i,t).some((n) => Math.hypot(n.x - i, n.z - t) < 6) || El(i, t, e, 0.98);
   // Preserve the seed stream for the rest of campus, but remove canopy
   // incursions and lamp poles along the elevated pedestrian corridor.
   const clashesWithDeck=b=>Math.abs(b.z+217)<62&&Math.abs(b.x+314)<9.2
@@ -4887,6 +4912,8 @@ const Cutter={
     ||Math.abs(b.x+299)<23&&Math.abs(b.z+270)<8.65;
   for(const pool of [ci,Sl,wl,Cs])for(let i=pool.length-1;i>=0;i--)
     if((pool!==Cs||pool[i].kind==='tree')&&clashesWithDeck(pool[i]))pool.splice(i,1);
+  sites.trees.clear();
+  for(const b of ci)sites.trees.add(b,.96);
   var Rs = [
     [673, 318.3, 618, 318.3],
     [665, 313.7, 623, 313.7],
@@ -4950,13 +4977,13 @@ const Cutter={
               let s = (n ? 0.12 : 0.352) * i.width * e,
                 r = (l) => ({ x: t.x + t.dx * l - s * t.dz, z: t.z + t.dz * l + s * t.dx }),
                 o = (l, c) => !aviationClear(l,c,1.3) &&
-                  !Vo.some(
+                  !sites.fleet.at(l,c).some(
                     (h) =>
                       Math.abs(h.x - l) < (h.mode === 2 ? 4.6 : 3.1) &&
                       Math.abs(h.z - c) < (h.mode === 2 ? 4.6 : 3.1),
                   ) &&
-                  !Qe.some((h) => Math.abs(h.x - l) < h.w * 0.5 + 0.65 && Math.abs(h.z - c) < h.d * 0.5 + 0.65) &&
-                  !ci.some((h) => Math.abs(h.x - l) < 0.96 && Math.abs(h.z - c) < 0.96),
+                  !sites.halls.at(l,c).some((h) => Math.abs(h.x - l) < h.w * 0.5 + 0.65 && Math.abs(h.z - c) < h.d * 0.5 + 0.65) &&
+                  !sites.trees.at(l,c).some((h) => Math.abs(h.x - l) < 0.96 && Math.abs(h.z - c) < 0.96),
                 a = -1;
               for (let l = 3; l < t.len + 3; l += 3) {
                 let { x: c, z: h } = r(l);
@@ -4978,6 +5005,7 @@ const Cutter={
   for(const [x,z,u,v,k] of [[-315.4,-168,-315.4,-267,.23],[-312.7,-267,-312.7,-167,.18],[-313.2,-167,-313.2,-267,.61],[-343.4,-164.4,-314.5,-164.4,.36],[-284.7,-269.4,-313,-269.4,.3]]){
     Jn(x,z,u,v,k);Rs[Rs.length-1].onWalk=true;
   }
+  for(const bin of Object.values(sites))bin.clear();
   var Ho = (i, t) => t === i.ride || t === i.visitor.ride || t?.netOwner != null,
     li = (i, t) => !!t && !Ho(i, t) && !t.broken && !t.flood && !t.crash && !t.tumble && !t.fall;
   function wr(i, t) {
@@ -45113,7 +45141,9 @@ function buildVisibleIndex(view){
 // Touch distant material/geometry pairs while the progress overlay is up.
 // Material state and shared vertex buffers remain live for subsequent views.
 function znTurn(){
-  if(globalThis.scheduler?.yield)return globalThis.scheduler.yield();
+  // scheduler.yield boosts the continuation above ordinary tasks. In a
+  // long chain that starves the timer used by RTC heartbeats.
+  if(globalThis.scheduler?.postTask)return globalThis.scheduler.postTask(()=>{});
   return new Promise(res=>setTimeout(res,0));
 }
 function znSlice(ms=9){
@@ -45374,6 +45404,7 @@ async function primeCampus(view){
         this.renderer.setDrawingBufferSize(t, e, o);
     }
     async init(t = async () => {}) {
+      const surfaces=znSurfaces();
       ((this.soft = xp()),
         (this.atlas = yp(2048)),
         await znTurn(),(this.sky = Ap(this.scene)),await znTurn(),
@@ -45384,6 +45415,7 @@ async function primeCampus(view){
         await t(0.29, "正在铺设知行大道"),
         (this.architecture = await Tp(this.scene, this.atlas)),
         (this.damaged = 0),
+        await surfaces.warm(this),
         await t(0.48, "正在布置教学区与生活区"),
         (this.trees = await Ep(this.scene, this.soft)),
         this.scene.traverse((e) => {
@@ -45414,8 +45446,8 @@ async function primeCampus(view){
         (this.sparks = kv(this.scene)),
         
         (this.blast = Hp(this.scene)),
-        await t(.82,"正在准备光照与阴影"),(this.sunRig = await createLightRig(this)),await znTurn(),
-        CampusDriver.prepare(this,Lobby.match?.race),await znTurn(),
+        await t(.82,"正在准备光照与阴影"),(this.sunRig = await createLightRig(this,surfaces)),await znTurn(),
+        await CampusDriver.prepare(this,Lobby.match?.race),await znTurn(),
         (this.packTiles=buildVisibleIndex(this)),
         this.scene.traverse(node=>{
           if(node===this.scene||node.isCamera||node.isLight)return;
@@ -45468,27 +45500,31 @@ async function primeCampus(view){
         // The main scene renders into a linear framebuffer. Compiling in the
         // canvas color space would leave all of those programs cold.
         const slice=znSlice(),programs=new Set();
+        // Each compile normally visits every scene node to collect lights.
+        // The scene isn't animated while entering, so snapshot only its lights.
+        const context=new no(),lights=[];
+        for(const k of ['environment','environmentRotation','fog'])context[k]=this.scene[k];
+        this.scene.traverseVisible(node=>{if(node.isLight)lights.push(node)});
+        context.traverseVisible=fn=>{for(const node of lights)fn(node)};
         const compile=async(items,camera)=>{
-          for(let first=0;first<items.length;first+=24){
-            const stop=Math.min(first+24,items.length);
+          for(let first=0;first<items.length;first+=12){
+            const stop=Math.min(first+12,items.length);
             const batch={traverse(fn){for(let k=first;k<stop;k++)fn(items[k])},traverseVisible(){}};
-            try{
-              r.setRenderTarget(work);
-              for(const m of r.compile(batch,camera,this.scene)){
-                const program=r.properties.get(m).currentProgram;
-                if(program)programs.add(program);
-              }
-            }finally{r.setRenderTarget(previous)}
+            for(const m of r.compile(batch,camera,context)){
+              const program=r.properties.get(m).currentProgram;
+              if(program)programs.add(program);
+            }
             await slice();
           }
         };
         try{
-          await znDrainGPU(r);
+          // Texture upload can force the GL queue to drain. Submit uploads
+          // before shader compilation, never in the middle of shader linking.
+          for(const tex of textures){r.initTexture(tex);await slice()}
+          await t(.91,'正在准备场景光照');
+          r.setRenderTarget(work);
           await compile(list,this.camera);
           if(depthList.length)await compile(depthList,this.srShadow.camera);
-          await t(.91,'正在上传场景纹理');
-          for(const tex of textures){r.initTexture(tex);await slice()}
-          await znDrainGPU(r);
           await t(.93,'正在校准光照材质');
           // Poll once per program. Many materials use the same shader.
           while(programs.size&&!r.getContext().isContextLost()){
@@ -45702,6 +45738,7 @@ async function primeCampus(view){
       this.blast.draw(e, n, r.motion);
         if(this.bhPilot)this.bhPilot.root.visible=false;
         this.actors[0].root.scale.setScalar(1);
+        if(s!==0)this.actors[0].stepOwner=null;
       for (let x of this.actors) x.root.visible = !1;
       let h = this.actors[s];
       ((this.chute.root.visible = !1),
@@ -45714,13 +45751,9 @@ async function primeCampus(view){
         h.root.rotation.set(0, -n.yaw, 0, "YXZ"),
         s === 0)
       ) {
-        if (
-          ((h.root.rotation.z = t.kicked > 0 ? Math.sin((t.kicked / 0.64) * xt) * 1.17 : 0),
-          t.speed > 1.8 && !t.chute && !t.battle)
-        ) {
-          let x = re(Math.atan2(n.vx, -n.vz) - n.yaw);
-          h.root.rotation.y -= Q(x, -1.43, 1.43) * Q(t.speed / 6, 0, 1);
-        }
+        h.root.rotation.z = t.kicked > 0 ? Math.sin((t.kicked / 0.64) * xt) * 1.17 : 0;
+        h.root.rotation.y=campusFootHeading(h,n,n.yaw,e,
+          !t.chute&&!t.battle&&!t.swimming&&!t.pickup&&!t.boarding&&!t.kicked&&!t.helm&&!t.lifting);
         h.pose(
           t.foot * xt,
           t.runAmount,
@@ -47238,9 +47271,10 @@ async function primeCampus(view){
       this.cursor=false;this.denied=false;this.cameraKeys=false;
     }
     enter(){
-      if(this.app.race?.net&&!this.app.race.net.ready)return;
+      const net=this.app.race?.net;
+      if(net&&!net.ready)return;
       const request=this.enterFromButton;this.enterFromButton=false;
-      if(request&&this.app.settings.lock&&navigator.userActivation?.isActive!==false)this.lock();
+      if(request&&(!net||net.host)&&this.app.settings.lock&&navigator.userActivation?.isActive!==false)this.lock();
     }
     clearMotion(){this.dx=this.dy=0;this.lastMouse=null}
     clearPending(){
@@ -51161,33 +51195,8 @@ function showCutter(c,r){
   St(c,-.68,-2.06,1.36,1.41,.21,'#337b92');c.restore();
 }
 
-async function createLightRig(view){
-    const znYield=znSlice();
-  const {renderer:r,scene,camera:cam}=view;
-  const sky=scene.children.find(x=>x.material?.uniforms?.skyNoise);
-  const sun=scene.children.find(x=>x.isDirectionalLight), hemi=scene.children.find(x=>x.isHemisphereLight);
-  const shadowCam=new bo(-54,54,54,-54,.2,398), mirrorCam=new nn(),center=new U(),look=new U(),tmp=new U();
-  shadowCam.layers.set(1);mirrorCam.layers.set(2);
-  const texNoise=sky.material.uniforms.skyNoise.value;
-  let depthTarget,prevQuality=-1,prevShadow=-1,prevMirror=-1,lastDestroyed=-1,priorCuts=-1,priorEstate=null,prevHour=-1;
-  const mirror=new Qn(1,1,{minFilter:Sn,magFilter:Sn});
-  const shelter=campusShelter();
-  const us=Object.fromEntries(Object.entries({
-    uTrack:new U(0,0,0),uSkiff:new U(-5000,-5000,0),uSun:new U(),uMoon:new U(),uLight:new U(),uAmbient:new U(),uKey:new U(),uHorizon:new U(),uZenith:new U(),
-    uDay:1,uNight:0,uDawn:0,uDusk:0,uClock:0,uLamps:0,uPlayer:new U(),uHead:new U(),uMotor:0,
-    uSeaStrike:DeckSea.strike,uPlume:DeckSea.jet,uBayWheel:new U(),
-    uWreckGlow:new Float32Array(4),uShadowTexel:1/1024,uSpan:108,uFog:new bt(),uLightVP:new fe(),uReflVP:new fe(),uMirror:0,uDetail:1,
-    uCloud:0,uRain:0,uSnow:0,uWet:0,uCover:0,uHaze:0,uFlash:0,uWindOffset:0,uWind:1,uFilmHeight:660,
-    uShelter:shelter.map,uSmog:0,uTrackScale:0,uTracks:null,uTrackCenter:new bt(),
-    uWideVP:new fe(),uWideDepth:null,uWideTexel:1/1024,uDepth:null,uLightmap:campusLightMap(),uGrain:texNoise,uMirrorMap:mirror.texture
-  }).map(([name,value])=>[name,{value}]));
-  const gardens=buildGardens(scene);
-  const sea=bayWater(view,us),cutter=buildCutter(scene,us);
-  const basin=lakeBasin(scene,us,view),life=lakeLife(scene,us);
-  campusSky(sky.material,us);
-  sky.layers.enable(2);
-  const halo=campusLamps(scene,us),air=campusAir(scene,us),surfaceCache=new Map();
-  const fall=campusPrecipitation(scene,us),spray=campusSpray(scene,us),tracks=campusTracks(us);
+function znSurfaces(){
+  const surfaceCache=new Map(),us={};
   const fronts={glass:[.984,.007,.007],lab:[.648,.086,.048],dorm:[.613,.086,.09],red:[.703,.086,.054],teach:[.703,.086,.054]};
   let leafTex=null;
   const frontTiles=[],noCast=['篮球场地','单车泊位','远景楼顶','远景街区','外缘林带','湖床','湖底植物','缘石与路铭','排水沟','地表','路网','地砖','场地','道路标线','湖水','校园路牌','校外远景'];
@@ -51244,6 +51253,63 @@ async function createLightRig(view){
     if(defs.WATER){m.transparent=true;m.forceSinglePass=true;m.depthWrite=true}
     m.name='Campus '+name;surfaceCache.set(name,m);return m;
   }
+  return {surfaceCache,frontTiles,noCast,materialFor,get leaves(){return leafTex},
+    bind(uniforms){
+      Object.assign(us,uniforms);
+      for(const material of surfaceCache.values())Object.assign(material.uniforms,uniforms);
+    },
+    async warm(view){
+      const r=view.renderer;
+      if(view.software||!r.compileAsync||!r.extensions.has("KHR_parallel_shader_compile"))return;
+      const previous=r.getRenderTarget(),target=new Qn(4,4,{depthBuffer:false});
+      const items=[],slice=znSlice();
+      try{
+        view.scene.traverse(o=>{
+          if(!o.isMesh||!o.userData.staticTile||!o.material||o.material.transparent||
+            o.name==='建筑投影'||o.name==='斑驳树影'||o.name==='树荫'||surfaceCache.has(o.name))return;
+          const sample=Object.create(o);sample.material=materialFor(o);items.push(sample);
+        });
+        r.setRenderTarget(target);
+        for(let i=0;i<items.length;i+=10){
+          const stop=Math.min(i+10,items.length);
+          r.compile({traverse(fn){for(let k=i;k<stop;k++)fn(items[k])},traverseVisible(){}},view.camera,view.scene);
+          await slice();
+        }
+        r.getContext().flush();
+      }catch(e){console.warn('Async scenery compilation',e)}
+      finally{r.setRenderTarget(previous);target.dispose()}
+    }
+  };
+}
+async function createLightRig(view,surfaces){
+    const znYield=znSlice();
+  const {renderer:r,scene,camera:cam}=view;
+  const sky=scene.children.find(x=>x.material?.uniforms?.skyNoise);
+  const sun=scene.children.find(x=>x.isDirectionalLight), hemi=scene.children.find(x=>x.isHemisphereLight);
+  const shadowCam=new bo(-54,54,54,-54,.2,398), mirrorCam=new nn(),center=new U(),look=new U(),tmp=new U();
+  shadowCam.layers.set(1);mirrorCam.layers.set(2);
+  const texNoise=sky.material.uniforms.skyNoise.value;
+  let depthTarget,prevQuality=-1,prevShadow=-1,prevMirror=-1,lastDestroyed=-1,priorCuts=-1,priorEstate=null,prevHour=-1;
+  const mirror=new Qn(1,1,{minFilter:Sn,magFilter:Sn});
+  const shelter=campusShelter();
+  const us=Object.fromEntries(Object.entries({
+    uTrack:new U(0,0,0),uSkiff:new U(-5000,-5000,0),uSun:new U(),uMoon:new U(),uLight:new U(),uAmbient:new U(),uKey:new U(),uHorizon:new U(),uZenith:new U(),
+    uDay:1,uNight:0,uDawn:0,uDusk:0,uClock:0,uLamps:0,uPlayer:new U(),uHead:new U(),uMotor:0,
+    uSeaStrike:DeckSea.strike,uPlume:DeckSea.jet,uBayWheel:new U(),
+    uWreckGlow:new Float32Array(4),uShadowTexel:1/1024,uSpan:108,uFog:new bt(),uLightVP:new fe(),uReflVP:new fe(),uMirror:0,uDetail:1,
+    uCloud:0,uRain:0,uSnow:0,uWet:0,uCover:0,uHaze:0,uFlash:0,uWindOffset:0,uWind:1,uFilmHeight:660,
+    uShelter:shelter.map,uSmog:0,uTrackScale:0,uTracks:null,uTrackCenter:new bt(),
+    uWideVP:new fe(),uWideDepth:null,uWideTexel:1/1024,uDepth:null,uLightmap:campusLightMap(),uGrain:texNoise,uMirrorMap:mirror.texture
+  }).map(([name,value])=>[name,{value}]));
+  const gardens=buildGardens(scene);
+  const sea=bayWater(view,us),cutter=buildCutter(scene,us);
+  const basin=lakeBasin(scene,us,view),life=lakeLife(scene,us);
+  campusSky(sky.material,us);
+  sky.layers.enable(2);
+  const halo=campusLamps(scene,us),air=campusAir(scene,us);
+  const fall=campusPrecipitation(scene,us),spray=campusSpray(scene,us),tracks=campusTracks(us);
+  const {surfaceCache,frontTiles,noCast,materialFor}=surfaces;
+  surfaces.bind(us);
   // Directional and rim light for the original character, NPCs, aircraft and vehicles.
   const enhanced=new Set();
   view.splashMaterial=actorMaterial;
@@ -51334,7 +51400,7 @@ async function createLightRig(view){
   });
   const castMaterial=new Ze({
     side:xe,colorWrite:false,
-    uniforms:{leaves:{value:leafTex}},
+    uniforms:{leaves:{value:surfaces.leaves}},
     vertexShader:`attribute vec2 canopy;varying vec2 maskUv;
     void main(){maskUv=canopy;vec4 world=vec4(position,1.);
     #ifdef USE_INSTANCING
@@ -58718,7 +58784,7 @@ const NetCheck={
     else if(!e.pc.remoteDescription)reason='没有收到对端的连接信息。';
     else if(e.reliable?.readyState==='open')reason='网络已连通，入房确认未完成。';
     else if(e.everConnected||e.stats?.connected)reason='已连通，但入房确认前通道关闭。';
-    else if(e.stats?.requests>=3&&!e.stats.replies)reason='已交换地址，连接探测无回包。可换热点再试。';
+    else if(e.stats?.requests>=3&&!e.stats.replies)reason=(e.wingTried?'直连无回包，队友转接也未成功。':'双方已交换地址，网络探测无回包。')+'可换热点或请另一位同学建房。';
     else if(mine==='无'||mine==='本地')reason='本机没有取得外网地址。';
     else if(them==='无'||them==='本地')reason='对方没有提供外网地址。';
     else if(e.stats&&!e.stats.pairs)reason='双方未找到可配对的网络路径。';
@@ -59417,6 +59483,14 @@ const AirRooms={
     if(s.target&&u.online){s.deadline=0;s.used=true;s.outAnswer=s.inOffer=s.retryTicket=null;s.phase=''}
     if(s.target&&!u.online&&l?.status==='failed'){if(this.recover(s))return;this.fail(s,u.error||'无法连通房主，请重试。');return}
     if(s.target&&(s.used||l?.joinEnded||l?.status==='disconnected')&&!u.online){this.fail(s,u.error||'房主已断开连接');return}
+    if(s.target&&!u.online&&s.reply&&s.received&&s.answerStart&&s.send&&now-s.answerStart>=14500&&
+       checking?.pc?.remoteDescription&&!checking.routed&&!checking.detour&&!checking.everConnected&&
+       !checking.stats?.connected&&checking.stats?.requests>=12&&!checking.stats.replies&&
+       !l.relayOnly&&!l._opts.iceServers.some(server=>server.credential)&&
+       / typ srflx /.test(checking.pc.localDescription?.sdp||'')&&/ typ srflx /.test(checking.pc.remoteDescription.sdp)){
+      if(!this.recover(s))this.fail(s,'双方网络探测一直没有回包。建议换热点或让另一位同学建房。');
+      return;
+    }
     if(s.target&&!u.online&&s.reply&&s.received&&!s.retryTicket&&s.answerStart&&now-s.answerStart>=13300&&
        checking?.pc?.iceGatheringState==='complete'&&!checking.detour&&!checking.routed&&!checking.everConnected&&checking.stats&&
        !checking.stats.connected&&!checking.stats.replies&&(!checking.stats.pairs||checking.stats.requests>=3)&&
@@ -60857,6 +60931,24 @@ function airLobby(ui,head){
 
   // Compact numerical samples keep state updates independent of render rate;
   // only the presentation pose is smoothed. Collision and battle logic read q.
+  // The view controls movement and aiming. The rendered body can turn a
+  // full half-turn without rotating the camera, hitbox or network sample.
+  function campusFootHeading(rig,p,viewYaw,dt,enabled){
+    if(!enabled){rig.stepOwner=null;return -viewYaw}
+    if(rig.stepOwner!==p){rig.stepOwner=p;rig.stepFacing=viewYaw}
+    // Use the velocity in deck space. A moving deck must not turn an idle walker.
+    // Keep the last pose when stopping or crossing through zero during W/S swaps.
+    const speedSq=p.vx*p.vx+p.vz*p.vz;
+    if(speedSq>.36){
+      const target=Math.atan2(p.vx,-p.vz);
+      const turn=re(target-rig.stepFacing);
+      const step=20*Math.min(.16,Math.max(0,dt));
+      // Apply the shortest angular step, including across the +/- pi seam.
+      rig.stepFacing=re(rig.stepFacing+Q(turn,-step,step));
+    }
+    return -rig.stepFacing;
+  }
+
   const CampusDriver={
     encode(r){
       const p=r.p;
@@ -60981,13 +61073,17 @@ function airLobby(ui,head){
       jacket.put(torso,il);
       for(const limb of limbs)new Te().tube(0,-.087,0,.113,.118,.072,c).put(limb.arm,il);
     },
-    prepare(view,r){
+    async prepare(view,r){
       if(!r?.net||!view.renderer||view.lite)return;
       view.netActors??=new Map();
       for(const [id,q] of r.net.players){
         const slot=this.group(view,id);
         slot.root.visible=false;
-        this.rig(view,slot,id,q.mode).root.visible=false;
+        const mode=q.mode;
+        const ready=mode===1&&!slot.actors[mode]?sl(id===1):null;
+        if(ready)await znTurn();
+        this.rig(view,slot,id,mode,ready).root.visible=false;
+        await znTurn();
       }
     },
     group(view,id){
@@ -60999,9 +61095,9 @@ function airLobby(ui,head){
       slot={root,actors:[],shadow,chute:null};
       view.netActors.set(id,slot);return slot;
     },
-    rig(view,slot,id,mode){
+    rig(view,slot,id,mode,ready=null){
       if(slot.actors[mode])return slot.actors[mode];
-      const actor=mode===0?Op(id):mode===1?sl(id===1):mode===2?rl():cl(id===1||id===3);
+      const actor=mode===0?Op(id):mode===1?(ready||sl(id===1)):mode===2?rl():cl(id===1||id===3);
       // Place the driver before traversing once to register all actor materials.
       if(mode===1)actor.pose(0,0,0,0,false,false,{signedSpeed:0,drift:0,combat:true});
       view.lightGuest?.(actor.root);
@@ -61060,11 +61156,10 @@ function airLobby(ui,head){
         const root=body.root;
         root.position.set(p.x,p.y,p.z);
         root.rotation.set(0,-p.yaw,0,'YXZ');
+        if(mode&&slot.actors[0])slot.actors[0].stepOwner=null;
         if(!mode){
-          if(!r.battle&&q.speed>1.8&&!q.chute&&!q.swimming){
-            const side=re(Math.atan2(q.vx,-q.vz)-p.yaw);
-            root.rotation.y-=Q(side,-1.43,1.43)*Q(q.speed/6,0,1);
-          }
+          root.rotation.y=campusFootHeading(body,q,p.yaw,dt,
+            !r.battle&&!q.chute&&!q.swimming&&!q.pickup&&!q.boarding&&!q.lifting);
           const run=Q(q.speed/6,0,1);
           body.pose(q.foot*xt,run,!q.ground,q.slide>0,q.steer,false,t,q.chute,q.greet,0,
             {battle:r.battle,p:q,swimming:q.swimming});
