@@ -13,7 +13,7 @@ async function describe(p){
   const s=AirRooms.state,l=LobbyUI.link,n=Lobby.match;
   const links=[];
   for(const e of l?._links.values()||[]){
-   const pc=e.pc;if(!pc)continue;
+   const pc=e.pc;if(!pc){if(e.routed)links.push({seat:e.seat,ready:e.ready,via:'teammate'});continue}
    const types=a=>Array.from(new Set(Array.from((a?.sdp||'').matchAll(/ typ (host|srflx|relay|prflx)/g),r=>r[1]))).sort();
    const addr=a=>Array.from((a?.sdp||'').matchAll(/a=candidate:\S+ \d+ udp \d+ (\S+) \d+ typ srflx/gi),r=>r[1]);
    const here=addr(pc.localDescription),there=addr(pc.remoteDescription);
@@ -96,6 +96,7 @@ async function run(){
    await delay(1300);await snapshot();
    const exits=await a.evaluate(()=>{
      const [b,c]=Array.from(LobbyUI.link._links.values());
+     if(c.routed)return 'third via teammate';
      const s=[b.pc.localDescription,b.pc.remoteDescription,c.pc.remoteDescription];
      const list=s.map(d=>Array.from(d.sdp.matchAll(/a=candidate:\S+ \d+ udp \d+ (\S+) \d+ typ srflx/gi),r=>r[1]));
      return list.every((xs,i)=>xs.length>0&&xs.every(x=>!list.some((ys,j)=>j!==i&&ys.includes(x))));
