@@ -56,6 +56,21 @@ async function launch(){
      const key='ice-'+e.pc.iceConnectionState;
      netEv[key]=(netEv[key]||0)+1;return conn.call(this,e)
    };
+   const remove=CampusLink.prototype._remove;
+   CampusLink.prototype._remove=function(e){
+     if(e?.pc&&!e.ready){
+       const flags=d=>['host','relay','srflx','prflx'].filter(x=>d?.sdp?.includes(' typ '+x)).join('+')||'none';
+       const why='end '+flags(e.pc.localDescription)+'/'+flags(e.pc.remoteDescription)+' '+e.pc.iceConnectionState+' '+e.pc.iceGatheringState;
+       netEv[why]=(netEv[why]||0)+1;
+     }
+     return remove.call(this,e)
+   };
+   const create=CampusLink.prototype._create;
+   CampusLink.prototype._create=function(...args){
+     const e=create.apply(this,args);
+     e.pc?.addEventListener('icecandidateerror',ev=>{const key='candidateErr-'+ev.errorCode;netEv[key]=(netEv[key]||0)+1});
+     return e;
+   };
    app.settings.sound=false;app.open('online');
  },process.env.LOCATION==='remote');
  return p;
@@ -72,7 +87,7 @@ async function run(){
  await wait(a,()=>!!AirRooms.state?.send,31000);
  if(pair){
    await click(a,'duel');await click(a,'room-new');stage='first remote';
-   await wait(a,()=>LobbyUI.canStart,110000);await snapshot();
+   await delay(8500);await snapshot();await wait(a,()=>LobbyUI.canStart,93000);await snapshot();
    stage='cross-network guest';
    await wait(a,()=>LobbyUI.canStart&&LobbyUI.link.full,119000);
    await delay(1300);await snapshot();
@@ -85,7 +100,7 @@ async function run(){
    console.log('NET_CHECK distinct egress for all three:',exits);await click(a,'start');
  }else{
    stage='wait for host';await join(a,process.env.LOCATION==='first'?1:2);stage='connecting from separate VM';
-   await wait(a,()=>LobbyUI.online&&LobbyUI.link.peers.length===2,113000);await snapshot();
+   await delay(5500);await snapshot();await wait(a,()=>LobbyUI.online&&LobbyUI.link.peers.length===2,107000);await snapshot();
    if(process.env.LOCATION==='remote'&&!await a.evaluate(()=>netEv.interrupted&&netEv.answer>=2))throw Error('Fault not injected');
  }
  stage='load three';
