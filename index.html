@@ -58951,7 +58951,7 @@ const Wing={
   },
   host(s,l,e,early=false){
     if(!s.host||!s.remote||!e?.accepted||e.ready||!e.canAssist||e.detour||e.wingTried||
-       !s.ticket||e.ticket!==s.ticket||!e.pc||!early&&e.pc.connectionState==='connected'||e.reliable?.readyState==='open'||l.relayOnly)return;
+       !s.ticket||e.ticket!==s.ticket||!e.pc||e.reliable?.readyState==='open'||l.relayOnly)return;
     const helper=Array.from(l._links.values()).find(a=>a.ready&&a.canHelp&&!a.pipe&&!a.routed&&!a.assist);
     if(!helper)return;
     e.checkWing??=performance.now()+2600;
@@ -59272,7 +59272,14 @@ const AirRooms={
     }
     if(!s.host&&id!==s.target||u.round||!u.link)return;
     if(local){if(p.data)this.signal(s,id,p.data,true);return}
-    if(typeof p.msg!=='string'||p.msg.length>58000||typeof p.iv!=='string'||p.iv.length!==16||s.seen.has(p.iv)||++s.rate>20)return;
+    if(typeof p.msg!=='string'||p.msg.length>58000||typeof p.iv!=='string'||p.iv.length!==16||s.seen.has(p.iv))return;
+    const slot=s.host?(s.pending===id?s:s.parked?.pending===id?s.parked:null):s;
+    if(slot){
+      if(slot.ratePeer!==id||performance.now()-(slot.rateTime||0)>=3500){
+        slot.ratePeer=id;slot.rateTime=performance.now();slot.rateUsed=0;
+      }
+      if(++slot.rateUsed>20)return;
+    }else if(++s.rate>20)return;
     if(s.seen.size>100)s.seen.clear();s.seen.add(p.iv);
     (async()=>{
       const key=await this.key(s,id),iv=this.raw(p.iv);
@@ -59762,11 +59769,22 @@ const AirRooms={
     }
     for(const [id,h] of s.rooms)if(now-h.at>17600){s.rooms.delete(id);if(!s.host&&!s.target)u.update()}
   },
+  recheck(force=false){
+    const s=this.state;
+    if(!s||!this.public(s)||!s.id||!s.pair||LobbyUI.round||LobbyUI.app?.modal!=='online')return;
+    const now=performance.now();
+    if(!s.ws||s.ws.readyState>1){
+      s.disposeSignal?.();s.tries=0;this.open(s);return;
+    }
+    if(s.pulse&&(!s.lastPulse||now-s.lastPulse>2500)&&(force||now-(s.lastEcho||s.openedAt)>5900)){
+      s.lastPulse=now;s.pulse();
+    }
+  },
   // Minimal MQTT 3.1.1 client. Clean sessions, ephemeral presence and directed envelopes only.
   open(s){
     if(s.ws||!this.public(s)||!s.id||!s.pair)return;
     clearTimeout(s.retry);
-    s.status='正在连接房间列表';LobbyUI.update();
+    s.status=s.tries>=2?'大厅重连中 · 可换网络后刷新':'正在连接房间列表';LobbyUI.update();
     const prefix=this.channel,enc=new TextEncoder(),dec=new TextDecoder();
     const str=v=>{const b=enc.encode(v);return [b.length>>8,b.length&255,...b]};
     // The lobby transport is disposable. Closing it must not affect already joined peers.
@@ -59774,27 +59792,30 @@ const AirRooms={
     const detach=()=>{
       if(s.ws!==sock)return;
       clearTimeout(timeout);clearInterval(s.keep);
-      s.keep=s.disposeSignal=s.ws=s.send=null;
+      clearTimeout(s.probeTimer);s.keep=s.disposeSignal=s.ws=s.send=s.pulse=null;
       sock.onopen=sock.onmessage=sock.onclose=sock.onerror=null;
       if(sock.readyState<2)try{sock.close()}catch{}
     };
     const retry=()=>{
       if(!this.public(s))return;
-      s.tries++;s.retry=setTimeout(()=>this.open(s),Math.min(20000,1600*Math.min(14,s.tries)));
+      s.tries++;
+      const joining=s.target&&!s.local||s.pending&&s.remote;
+      const backoff=joining?Math.min(4700,850*s.tries):Math.min(20000,1600*s.tries);
+      s.retry=setTimeout(()=>this.open(s),backoff+Math.random()*310);
       LobbyUI.update();
     };
     const drop=()=>{
       if(s.ws!==sock)return;
       detach();
       if(this.state!==s)return;
-      s.status='大厅连接中断';RoomLog.add('房间列表连接中断');
+      s.status='大厅连接中断';RoomLog.add(s.tries>=1?'未连上大厅 · 请检查网络是否允许安全 WebSocket 连接至 8084 端口':'房间列表连接中断');
       for(const [id,room] of s.rooms)if(!room.local)s.rooms.delete(id);
       retry();
     };
     try{sock=s.ws=new WebSocket('wss://broker.emqx.io:8084/mqtt','mqtt')}
     catch{s.status='无法连接大厅';retry();return}
     s.disposeSignal=detach;
-    sock.binaryType='arraybuffer';
+    sock.binaryType='arraybuffer';s.openedAt=performance.now();
     const send=(op,body=[])=>{
       if(sock.readyState!==1||sock.bufferedAmount>160000||!this.public(s)||s.ws!==sock)return;
       const header=[op];let len=body.length;
@@ -59805,11 +59826,27 @@ const AirRooms={
     sock.onopen=()=>send(16,[0,4,77,81,84,84,4,2,0,45,...str('gd'+s.id.slice(-18))]);
     const packet=(type,a)=>{
       if(s.ws!==sock)return;
-      if(type===13&&a.length===0){beats=0;return}
+      if(type===13&&a.length===0){
+        beats=0;clearTimeout(s.probeTimer);
+        s.lastEcho=performance.now();return;
+      }
       if(type===2&&a[1]===0)send(130,[0,1,...str(prefix+'list'),0,...str(prefix+s.id),0]);
       else if(type===9&&!s.send&&a[2]===0&&a[3]===0){
         clearTimeout(timeout);s.status='大厅在线';s.tries=0;RoomLog.add('已连接大厅');
         s.send=(topic,p)=>send(48,[...str(prefix+topic),...enc.encode(JSON.stringify(p))]);
+        // A Wi-Fi handoff can leave the old directory socket apparently OPEN.
+        // Check that socket before replacing it. Never touch a live game edge.
+        s.pulse=()=>{
+          if(s.ws!==sock)return;
+          clearTimeout(s.probeTimer);
+          send(192);
+          s.probeTimer=setTimeout(()=>{
+            if(s.ws!==sock||!this.public(s))return;
+            detach();s.tries=0;
+            RoomLog.add('网络切换 · 正在恢复房间列表');
+            this.open(s);
+          },2200);
+        };
         // A socket may remain OPEN indefinitely after its network path silently disappears.
         // A 3-second probe with two missed checks leaves room to reconnect before seat expiry.
         s.keep=setInterval(()=>{
@@ -59818,7 +59855,10 @@ const AirRooms={
           if(++beats===1)send(192);
         },3000);
         if(s.pending&&s.remote){s.heardAt=Date.now();s.sentAt=0}
-        if(s.target&&!s.local){s.knock=0;if(!s.received)s.answeredAt=0}
+        if(s.target&&!s.local){
+          s.knock=0;
+          if(!s.received){s.answeredAt=0;s.outRetries=0}
+        }
         this.ping(s);this.beacon(s);LobbyUI.update();
       }else if(type===3){
         const n=a[0]*256+a[1],topic=dec.decode(a.subarray(2,2+n));if(n>180)return;
@@ -59845,7 +59885,7 @@ const AirRooms={
   },
   stop(){
     const s=this.state;if(!s)return;
-    this.beacon(s,true);this.state=null;clearTimeout(s.retry);clearInterval(s.timer);clearInterval(s.rateLimit);clearInterval(s.keep);
+    this.beacon(s,true);clearTimeout(s.probeTimer);this.state=null;clearTimeout(s.retry);clearInterval(s.timer);clearInterval(s.rateLimit);clearInterval(s.keep);
     NetCheck.abort(s);s.disposeSignal?.();s.bc?.close();
   },
   enter(){
@@ -59891,7 +59931,7 @@ const AirRooms={
         if(action!=='room-publish'||!u.link?.quick)return true;
         if(!this.network(u.link,true))return true;
       }
-      s.publicNet=true;s.tries=0;if(!s.ws)this.open(s);this.ping(s);this.beacon(s);return true
+      s.publicNet=true;s.tries=0;this.recheck(true);this.ping(s);this.beacon(s);return true
     }
     if(action==='room-route'&&s.host&&u.link?.publicRoom){
       this.network(u.link,true);u.update();return true
@@ -59919,6 +59959,13 @@ const AirRooms={
   }
 };
 window.addEventListener('pagehide',()=>AirRooms.stop());
+window.addEventListener('online',()=>AirRooms.recheck(true));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)AirRooms.recheck()});
+window.addEventListener('pageshow',ev=>{
+  if(!ev.persisted||LobbyUI.app?.modal!=='online'||LobbyUI.round||AirRooms.manual)return;
+  if(!AirRooms.state)AirRooms.enter();
+  else AirRooms.recheck(true);
+});
 
 
 function airLobby(ui,head){

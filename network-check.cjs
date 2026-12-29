@@ -40,8 +40,13 @@ async function run(){
      const receive=AirRooms.receive;
      AirRooms.receive=function(s,d,...args){
        if(d?.testPair===1&&d.list)a.testReady=true;
+       if(d?.testRemote===1&&d.scan)a.remoteHere=true;
        return receive.call(this,s,d,...args);
      };
+     if(side==='remote')setInterval(()=>{
+       const s=AirRooms.state;
+       if(s?.send&&!s.target&&!a.testReady&&s.rooms.size)s.send('list',{id:s.id,scan:1,testRemote:1});
+     },880);
      let sent=0;
      if(side==='host')setInterval(()=>{
        const s=AirRooms.state;
@@ -121,6 +126,7 @@ async function run(){
    await click('duel');await click('room-new');
  }else{
    stage='discover';await wait(()=>AirRooms.state?.rooms.size>0,100000);
+   if(profile==='detour'&&side==='first')await wait(()=>audit.remoteHere,77000);
    if(profile==='detour'&&side==='remote'){
      await wait(()=>audit.testReady,95000);
    }
