@@ -41188,6 +41188,7 @@ function strikeLayer(view){
     let e = new ke(),
       n = Array.from({ length: 112 }, () => ({ life: 0 })),
       s = new ti(new un(1, 1, 1), new Kt(), 112);
+    s.name='足迹碎屑';
     ((s.frustumCulled = !1), i.add(s));
     let r = 0,
       o = De(37);
@@ -41326,7 +41327,7 @@ function primeCampus(view){
   const r=view.renderer,target=new Qn(3,3),previous=r.getRenderTarget();
   const scratch=new no(),visible=new Map(),tmp=[];
   scratch.fog=view.scene.fog;
-  const variants=new Set();
+  const variants=new Set(),effects=[];
   // Draw one primitive for each common lit actor signature. Material textures
   // stay resident, and the plane, parked vehicles and on-foot rig can share it.
   for(const l of view.scene.children)if(l.isDirectionalLight||l.isHemisphereLight)scratch.add(l.clone());
@@ -41335,9 +41336,13 @@ function primeCampus(view){
     if(!visible.has(mesh.material)){visible.set(mesh.material,mesh.geometry)}
   }
   view.scene.traverse(o=>{
+    if(o.isInstancedMesh&&o.name==='足迹碎屑'){
+      const sample=new ti(o.geometry,o.material,1);
+      sample.frustumCulled=false;scratch.add(sample);effects.push(sample);
+    }
     if(!o.isMesh||o.isInstancedMesh||!o.geometry?.attributes?.position||Array.isArray(o.material))return;
     const m=o.material;
-    if(o.name==='弹道与落点')visible.set(m,o.geometry);
+    if(o.name==='弹道与落点'||o.name==='入水飞沫')visible.set(m,o.geometry);
     if(m?.isMeshPhongMaterial||m?.isMeshLambertMaterial||m?.isMeshBasicMaterial){
       const key=m.customProgramCacheKey();
       if(!key.startsWith('campus')||m.transparent||!o.geometry.attributes.normal)return;
@@ -41357,6 +41362,7 @@ function primeCampus(view){
     r.render(scratch,view.camera);
   }finally{
     for(const [g,start,count] of tmp.reverse())g.setDrawRange(start,count);
+    for(const mesh of effects)mesh.dispose();
     r.setRenderTarget(previous);target.dispose();
   }
 }
@@ -45200,7 +45206,9 @@ float farVisibility(vec3 pos,vec3 n){
   return mix(.19+.81*wide,1.,smoothstep(.37,.49,e));
 }
 float shadowC(vec3 pos,vec3 n){
-  if(uSpan<.01)return farVisibility(pos,n);
+  float lightFactor=1.;
+  if(uSpan<.01)lightFactor=farVisibility(pos,n);
+  else{
   vec4 projected=uLightVP*vec4(pos+n*uSpan*uShadowTexel*1.02,1.);
   vec3 q=projected.xyz*.5+.5;
   float fade=smoothstep(.375,.494,max(abs(q.x-.5),abs(q.y-.5)));
@@ -45211,7 +45219,8 @@ float shadowC(vec3 pos,vec3 n){
     shade-=smoothstep(.51,.74,cloudField)*(.115+.27*uCloud)*(1.-uNight);
   }
   float background=fade>.001?farVisibility(pos,n):1.;
-  if(fade>.999||q.z<.001||q.z>.999)return background*shade;
+  lightFactor=background*shade;
+  if(fade<=.999&&q.z>=.001&&q.z<=.999){
   q.z-=.00012+.00008*(1.-abs(dot(n,uLight)));
   float p=uShadowTexel*.84;
   float sh=texture(uDepth,q+vec3(p,.43*p,0.))+texture(uDepth,q-vec3(p,.43*p,0.))
@@ -45221,7 +45230,10 @@ float shadowC(vec3 pos,vec3 n){
        +texture(uDepth,q+vec3(.27*p,1.63*p,0.))+texture(uDepth,q+vec3(-.27*p,-1.63*p,0.));
     sh*=.5;
   }
-  return mix(.25*sh,background,fade)*shade;
+  lightFactor=mix(.25*sh,background,fade)*shade;
+  }
+  }
+  return lightFactor;
 }
 vec3 airC(vec3 col,vec3 d,float dist){
   float k=dist/uFog.y*(.885+.115*clamp(uSmog+uCloud,0.,1.));
@@ -46810,7 +46822,7 @@ function createLightRig(view){
     mat.needsUpdate=true;
   }
   scene.traverse(o=>{
-    if(!o.isMesh||!o.material||o===sky||o===halo)return;
+    if(!o.isMesh||!o.material||o===sky||o===halo||o.name==='足迹碎屑')return;
     const m=o.material,name=o.name;
     if(['建筑投影','斑驳树影'].includes(name)){o.layers.disable(0);return}
     if(name==='树荫'){m.opacity=.32;return}
