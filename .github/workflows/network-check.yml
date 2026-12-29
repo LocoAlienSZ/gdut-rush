@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         location: [host, first, remote]
-        profile: [pilot, rough]
+        profile: [pilot, rough, detour]
     runs-on: ${{ matrix.location == 'first' && matrix.profile == 'rough' && 'windows-2022' || matrix.location == 'remote' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
     timeout-minutes: 6
     steps:

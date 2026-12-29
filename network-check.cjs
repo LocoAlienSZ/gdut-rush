@@ -34,6 +34,21 @@ async function run(){
  await p.evaluate(async({profile,side,key})=>{
    const a=window.audit={events:{},proofs:new Map(),side,seq:0,proof:[]};
    const add=k=>a.events[k]=(a.events[k]||0)+1;
+   // Test-only latch so that runners starting in a different order still
+   // exercise a stalled FIRST seat, never an unrelated third-seat timeout.
+   if(profile==='detour'){
+     const receive=AirRooms.receive;
+     AirRooms.receive=function(s,d,...args){
+       if(d?.testPair===1&&d.list)a.testReady=true;
+       return receive.call(this,s,d,...args);
+     };
+     let sent=0;
+     if(side==='host')setInterval(()=>{
+       const s=AirRooms.state;
+       if(s?.host&&s.send&&s.pendingEdge?.accepted&&s.pendingEdge.seat===1&&sent++<12)
+         s.send('list',{id:s.id,list:1,mode:LobbyUI.mode,count:1,testPair:1});
+     },730);
+   }
    // An independent ICE probe uses exactly the game's own discovery servers.
    // Only test-scoped opaque tags are exchanged to compare the three exits.
    const server=new CampusLink().configure({stun:true});
@@ -107,8 +122,7 @@ async function run(){
  }else{
    stage='discover';await wait(()=>AirRooms.state?.rooms.size>0,100000);
    if(profile==='detour'&&side==='remote'){
-     // The first visitor must have attempted to join before the second knocks.
-     await sleep(5000);
+     await wait(()=>audit.testReady,95000);
    }
    await p.locator('[data-lob^="room-id-"]').first().click({timeout:7000});
  }
