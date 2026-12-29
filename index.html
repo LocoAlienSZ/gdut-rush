@@ -58243,7 +58243,13 @@ const AirRooms={
     const rank=line=>/\btyp relay\b/.test(line)?0:/\btyp srflx\b/.test(line)?1:2;
     const extra=lines.filter(line=>!e.initialIce.includes(line)&&line.length<=600)
       .sort((a,b)=>rank(a)-rank(b)).slice(0,12).map(x=>x.slice(2));
-    const done=e.pc.iceGatheringState==='complete'&&!e.initialIce.includes('a=end-of-candidates');
+    // Wait for the final localDescription to catch up with the gathering event.
+    // Sending the end marker early makes browsers reject otherwise useful late routes.
+    const snapshot=extra.join('\n');
+    if(e.pc.iceGatheringState!=='complete'||e.settled!==snapshot){
+      e.settled=snapshot;e.stableAfter=now+3100;
+    }
+    const done=now>=e.stableAfter&&!e.initialIce.includes('a=end-of-candidates');
     if(!extra.length&&!done)return;
     const sig=(done?'1':'0')+extra.join('\n');
     if(e.lastIce!==sig){e.lastIce=sig;e.repeats=0;e.batch=(e.batch||0)+1}
