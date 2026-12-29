@@ -19,6 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         location: [host, first, remote]
+        layout: [mixed, separate]
+        exclude:
+          - location: first
+            layout: mixed
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -29,5 +33,6 @@ jobs:
       - run: node network-check.cjs
         env:
           LOCATION: ${{ matrix.location }}
+          LAYOUT: ${{ matrix.layout }}
           SCOPE: ${{ needs.test-id.outputs.topic }}
           CHROME: /usr/bin/google-chrome

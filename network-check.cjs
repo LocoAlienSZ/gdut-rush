@@ -1,8 +1,8 @@
 // Disposable end-to-end test. Never subscribe to or publish to the player namespace.
 const http=require('node:http'),fs=require('node:fs');
 const {chromium}=require('playwright-core');
-const pair=process.env.LOCATION==='host',scope=process.env.SCOPE;
-if(!/^[a-f0-9]{56}$/.test(scope))throw Error('Missing isolated test topic');
+const pair=process.env.LOCATION==='host',mixed=process.env.LAYOUT==='mixed',scope=(mixed?'aa':'bb')+process.env.SCOPE;
+if(!/^[a-f0-9]{58}$/.test(scope))throw Error('Missing isolated test topic');
 const source=fs.readFileSync('index.html','utf8').replace('gdut-rush/cv77/r5/','gdut-rush/qt/'+scope+'/').replace('  new wu();','  Object.assign(window,{app:new wu(),AirRooms,Lobby,LobbyUI,CampusLink});');
 if(source.includes('gdut-rush/cv77/r5/')||!source.includes('gdut-rush/qt/'+scope+'/')||!source.includes('app:new wu()'))throw Error('Missing test instrumentation');
 const server=http.createServer((req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end(source)});
@@ -60,7 +60,7 @@ async function launch(){
    CampusLink.prototype._remove=function(e){
      if(e?.pc&&!e.ready){
        const flags=d=>['host','relay','srflx','prflx'].filter(x=>d?.sdp?.includes(' typ '+x)).join('+')||'none';
-       const why='end '+flags(e.pc.localDescription)+'/'+flags(e.pc.remoteDescription)+' '+e.pc.iceConnectionState+' '+e.pc.iceGatheringState;
+       const why='end '+flags(e.pc.localDescription)+'/'+flags(e.pc.remoteDescription)+' '+e.pc.iceConnectionState+' '+e.pc.iceGatheringState+' checks '+JSON.stringify(e.stats||{});
        netEv[why]=(netEv[why]||0)+1;
      }
      return remove.call(this,e)
@@ -86,8 +86,11 @@ async function run(){
  const a=await launch();
  await wait(a,()=>!!AirRooms.state?.send,31000);
  if(pair){
+   const b=mixed?await launch():null;
+   if(b)await wait(b,()=>!!AirRooms.state?.send,31000);
    await click(a,'duel');await click(a,'room-new');stage='first remote';
-   await delay(8500);await snapshot();await wait(a,()=>LobbyUI.canStart,93000);await snapshot();
+   if(b){stage='same network';await join(b,1)}
+   await wait(a,()=>LobbyUI.canStart,93000);await snapshot();
    stage='cross-network guest';
    await wait(a,()=>LobbyUI.canStart&&LobbyUI.link.full,119000);
    await delay(1300);await snapshot();
@@ -100,7 +103,7 @@ async function run(){
    console.log('NET_CHECK distinct egress for all three:',exits);await click(a,'start');
  }else{
    stage='wait for host';await join(a,process.env.LOCATION==='first'?1:2);stage='connecting from separate VM';
-   await delay(5500);await snapshot();await wait(a,()=>LobbyUI.online&&LobbyUI.link.peers.length===2,107000);await snapshot();
+   await wait(a,()=>LobbyUI.online&&LobbyUI.link.peers.length===2,107000);await snapshot();
    if(process.env.LOCATION==='remote'&&!await a.evaluate(()=>netEv.interrupted&&netEv.answer>=2))throw Error('Fault not injected');
  }
  stage='load three';

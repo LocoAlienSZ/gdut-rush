@@ -57630,8 +57630,13 @@ const Arena=(()=>{
       clearTimeout(edge.timeout);
       edge.timeout=setTimeout(()=>this._lost(edge,reason),ms);
     }
-    _create(peer,seat,room,key){
-      const pc=new RTCPeerConnection(this._opts);
+    _create(peer,seat,room,key,retry=false){
+      const path=this.retryRoute;
+      this.retryRoute=null;
+      const relay=retry&&path&&path.seat===seat&&Date.now()-path.time<45000&&
+        (!this.isHost||path.id&&path.id===AirRooms.state?.pending);
+      const pc=new RTCPeerConnection(relay?{...this._opts,iceTransportPolicy:'relay'}:this._opts);
+      if(relay)RoomLog.add((this.isHost?'队员 '+(seat+1):'房主')+' · 改用已验证的中继地址重试');
       this.lastIssue='';
       RoomLog.add((this.isHost?'队员 '+(seat+1):'房主')+' · 正在尝试建连');
       const e={peer,seat,room,key,pc,ready:false,timeout:null,dead:null,interval:null,
@@ -57772,7 +57777,7 @@ const Arena=(()=>{
       try{
         if(!this.room||!this.isHost)this.room=this._nonce();
         this.id=0;this.isHost=true;this.pending=slot;
-        e=this._create(slot,slot,this.room,this._nonce());e.trickle=this.quick&&trickle;e.patient=patient;
+        e=this._create(slot,slot,this.room,this._nonce(),patient);e.trickle=this.quick&&trickle;e.patient=patient;
         const offer=await this._step(e,e.pc.createOffer());this._check(token);
         await this._gather(e,offer);this._check(token);
         const code=await this._encode("O",e);this._check(token);
@@ -57791,7 +57796,7 @@ const Arena=(()=>{
         const {room,seat,key,sdp}=await this._decode(code,"O");this._check(token);
         if(this._links.has(0))this._remove(this._links.get(0));
         this.room=room;this.id=seat;this.isHost=false;
-        e=this._create(0,seat,room,key);e.trickle=this.quick&&trickle;e.patient=patient;
+        e=this._create(0,seat,room,key,patient);e.trickle=this.quick&&trickle;e.patient=patient;
         await this._step(e,e.pc.setRemoteDescription({type:"offer",sdp}));this._check(token);
         const reply=await this._step(e,e.pc.createAnswer());this._check(token);
         await this._gather(e,reply);this._check(token);
@@ -58060,18 +58065,36 @@ const NetCheck={
     if(/\btyp relay\b/.test(sdp))flags.push('中继');
     return flags.join('+')||'无';
   },
+  observe(l,e){
+    if(!e.pc?.getStats||e.observing||e.ready||!e.pc.remoteDescription)return;
+    e.observing=true;
+    e.pc.getStats().then(report=>{
+      if(!l._live(e)||e.ready)return;
+      let pairs=0,requests=0,replies=0,connected=false;
+      report.forEach(a=>{
+        if(a.type!=='candidate-pair')return;
+        pairs++;requests+=a.requestsSent||0;replies+=a.responsesReceived||0;
+        if(a.state==='succeeded')connected=true;
+      });
+      e.stats={pairs,requests,replies,connected};
+    }).catch(()=>{}).finally(()=>{e.observing=false});
+  },
   failure(l,e){
     if(!e?.pc||e.ready||e.explicitLeave)return '';
     const mine=this.shape(e.pc.localDescription?.sdp||'');
+    if(mine.includes('中继')&&!l.relayOnly&&!e.everConnected&&!e.stats?.connected&&e.pc.remoteDescription)
+      l.retryRoute={seat:e.seat,time:Date.now(),id:e.quickId};
     const them=this.shape(e.pc.remoteDescription?.sdp||'');
     let reason='';
     if(l.relayOnly&&!mine.includes('中继'))reason='没有取得中继地址，请检查 TURN 地址和凭证。';
     else if(!e.pc.remoteDescription)reason='没有收到对端的连接信息。';
+    else if(e.reliable?.readyState==='open')reason='网络已连通，入房确认未完成。';
+    else if(e.everConnected||e.stats?.connected)reason='已连通，但入房确认前通道关闭。';
+    else if(e.stats?.requests>=3&&!e.stats.replies)reason='已交换地址，连接探测无回包。可换热点再试。';
     else if(mine==='无'||mine==='本地')reason='本机没有取得外网地址。';
     else if(them==='无'||them==='本地')reason='对方没有提供外网地址。';
-    else if(e.reliable?.readyState==='open')reason='网络已连通，入房确认未完成。';
-    else if(!e.everConnected)reason='已交换地址，网络通道未打通。';
-    else reason='网络通道在确认入房前关闭。';
+    else if(e.stats&&!e.stats.pairs)reason='双方未找到可配对的网络路径。';
+    else reason='已交换地址，未能建立数据通道。可换热点再试。';
     RoomLog.add(RoomLog.edge(l,e)+' · 本端 '+mine+' / 对端 '+them+' · '+reason);
     return reason;
   },
@@ -58220,29 +58243,43 @@ const AirRooms={
     const rank=line=>/\btyp relay\b/.test(line)?0:/\btyp srflx\b/.test(line)?1:2;
     const extra=lines.filter(line=>!e.initialIce.includes(line)&&line.length<=600)
       .sort((a,b)=>rank(a)-rank(b)).slice(0,12).map(x=>x.slice(2));
-    if(!extra.length)return;
-    const sig=extra.join('\n');
+    const done=e.pc.iceGatheringState==='complete'&&!e.initialIce.includes('a=end-of-candidates');
+    if(!extra.length&&!done)return;
+    const sig=(done?'1':'0')+extra.join('\n');
     if(e.lastIce!==sig){e.lastIce=sig;e.repeats=0;e.batch=(e.batch||0)+1}
     if(e.acked===e.batch||e.repeats++>=11)return;
-    this.tell(s,s.host?s.pending:s.target,{t:'more',ticket:s.ticket,key:e.key,extra,batch:e.batch},false).catch(()=>{});
+    this.tell(s,s.host?s.pending:s.target,{t:'more',ticket:s.ticket,key:e.key,extra,batch:e.batch,done:done?1:0},false).catch(()=>{});
+  },
+  progress(s,e,windowMs){
+    if(e?.ready||!s.deadline||!s.cutoff||!s.ticket)return;
+    s.deadline=Math.max(s.deadline,Math.min(s.cutoff,Date.now()+windowMs));
   },
   flushIce(s,l,e){
     const pending=e?.incoming;
     if(!pending||!l._live(e)||e.ready||!e.pc.remoteDescription||e.drain)return;
     e.incoming=null;e.drain=true;
-    const {extra,id,ticket,batch}=pending;
-    e.addedIce??=new Set();
-    const work=[];
+    const {extra,id,ticket,batch,done}=pending;
+    const added=e.addedIce??=new Set(),work=[];
+    let accepted=true;
     for(const candidate of extra){
-      if(e.addedIce.size>=24||e.addedIce.has(candidate))continue;
-      e.addedIce.add(candidate);
-      work.push(e.pc.addIceCandidate({candidate,sdpMLineIndex:0}).then(()=>true,()=>{e.addedIce.delete(candidate);return false}));
+      if(added.has(candidate))continue;
+      if(added.size>=24||e.iceDone){accepted=false;continue}
+      added.add(candidate);
+      work.push(e.pc.addIceCandidate({candidate,sdpMLineIndex:0}).catch(()=>{added.delete(candidate);accepted=false}));
     }
-    Promise.all(work).then(results=>{
+    const current=()=>l._live(e)&&!e.ready&&this.state===s&&ticket===s.ticket;
+    Promise.all(work).then(async()=>{
+      if(!current()||!accepted)return;
+      if(work.length)this.progress(s,e,12000);
+      if(done&&!e.iceDone){
+        await e.pc.addIceCandidate(null);
+        if(!current())return;
+        e.iceDone=true;
+      }
+      if(batch)this.tell(s,id,{t:'gotIce',ticket,key:e.key,batch},false).catch(()=>{});
+    }).catch(()=>{}).finally(()=>{
       e.drain=false;
-      if(!l._live(e)||e.ready||this.state!==s||ticket!==s.ticket)return;
-      if(batch&&results.every(Boolean))this.tell(s,id,{t:'gotIce',ticket,key:e.key,batch},false).catch(()=>{});
-      this.flushIce(s,l,e);
+      if(current())this.flushIce(s,l,e);
     });
   },
   async signal(s,id,d,local){
@@ -58258,12 +58295,12 @@ const AirRooms={
         const e=l._links.get(s.host?l.pending:0);
         if(!e?.trickle||e.key!==d.key||e.ready)return;
         if(d.t==='gotIce'){if(e.batch&&d.batch===e.batch)e.acked=e.batch;return}
-        if(!Array.isArray(d.extra)||!d.extra.length||d.extra.length>12||
+        if(!Array.isArray(d.extra)||(!d.extra.length&&d.done!==1)||d.extra.length>12||
            d.extra.some(c=>typeof c!=='string'||c.length>600||!/^candidate:[ -~]+$/.test(c)))return;
         const batch=Number.isSafeInteger(d.batch)&&d.batch>0?d.batch:0;
         if(batch&&batch<(e.batchIn||0))return;
         e.batchIn=batch;
-        e.incoming={id,ticket,batch,extra:d.extra};
+        e.incoming={id,ticket,batch,extra:d.extra,done:d.done===1};
         this.flushIce(s,l,e);
         return;
       }
@@ -58302,7 +58339,7 @@ const AirRooms={
           await this.tell(s,id,{t:'queued',ticket},local);return;
         }
         s.wait=s.wait.filter(x=>x.id!==id);
-        s.ticket=ticket;s.pending=id;s.heardAt=Date.now();s.deadline=s.heardAt+30000;s.remote=!local;u.error='';u.update();
+        s.ticket=ticket;s.pending=id;s.heardAt=Date.now();s.deadline=s.heardAt+30000;s.cutoff=s.heardAt+43000;s.remote=!local;u.error='';u.update();
         if(local){
           const num=l._links.has(1)?2:1;l.room||=l._nonce();
           const e=l._tab(num,num,l.room,l._nonce());e.quickId=id;l.pending=num;l._state('connecting');
@@ -58325,11 +58362,11 @@ const AirRooms={
         l.joinTab(...d.args);s.reply=true;
       }else if(d.t==='offer'&&!local&&!s.host&&typeof d.code==='string'){
         if(!s.reply){
-          s.reply=true;s.inOffer=d.code;s.deadline=Date.now()+26000;s.phase='正在与房主建立连接…';u.update();
+          s.reply=true;s.inOffer=d.code;s.deadline=Date.now()+26000;s.cutoff=Date.now()+37500;s.phase='正在与房主建立连接…';u.update();
           const answer=await l.makeAnswer(d.code,d.more===1,!!s.retryTicket);
           if(!active())return;
           s.outAnswer={t:'answer',ticket,code:answer};s.answeredAt=0;
-          this.flushIce(s,l,l._links.get(0));
+          this.progress(s,l._links.get(0),24500);this.flushIce(s,l,l._links.get(0));
         }
         // A repeated offer is a request to retransmit, never a second peer connection.
         if(s.outAnswer&&s.inOffer===d.code&&Date.now()-s.answeredAt>950){
@@ -58337,7 +58374,7 @@ const AirRooms={
         }
       }else if(d.t==='answer'&&!local&&s.host&&active()&&!l.busy&&s.outOffer&&typeof d.code==='string'){
         const e=l._links.get(l.pending);
-        if(e&&!e.accepted){s.heardAt=Date.now();const matched=await l.accept(d.code);if(matched&&active()){s.outOffer=null;this.flushIce(s,l,e)}}
+        if(e&&!e.accepted){s.heardAt=Date.now();const matched=await l.accept(d.code);if(matched&&active()){s.outOffer=null;this.progress(s,e,24000);this.flushIce(s,l,e)}}
       }else if(d.t==='full'&&!s.host)this.fail(s,'这个房间已满，请选择其他房间');
       else if(d.t==='failed'&&!s.host&&!this.recover(s))this.fail(s,'未能连通房主，席位已释放。请重新加入。');
       else if(d.t==='cancel'&&s.host){
@@ -58355,7 +58392,8 @@ const AirRooms={
     const u=LobbyUI,l=u.link;
     if(this.state!==s||!s.target||s.host||s.local||s.used||u.online||u.round||
        !l?.quick||l.joinEnded||!s.ticket||s.retryTicket===s.ticket||l.status==='disconnected')return false;
-    const prior=s.ticket;
+    const prior=s.ticket,edge=l._links.get(0);
+    if(edge)NetCheck.failure(l,edge);
     RoomLog.add('入房确认中断 · 保留房间并更换连接');
     this.tell(s,s.target,{t:'cancel',ticket:prior},false).catch(()=>{});
     l.cancelInvite();
@@ -58396,6 +58434,10 @@ const AirRooms={
     const u=LobbyUI,l=u.link,now=Date.now();
     if(u.round||u.app?.modal!=='online'){this.stop();return}
     this.supplement(s,l,now);
+    const checking=(s.pending||s.target&&!u.online)&&l?._links.get(s.host?l.pending:0);
+    if(checking?.pc&&!checking.ready&&checking.pc.remoteDescription&&now>=(checking.inspectAt||0)){
+      checking.inspectAt=now+2350;NetCheck.observe(l,checking);
+    }
     if(s.host){
       const count=1+(l?.peers.length||0);
       if(now-s.lastPing>5400||s.advert!==u.mode+':'+count)this.beacon(s);
