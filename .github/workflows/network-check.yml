@@ -1,0 +1,33 @@
+name: Isolated browser multiplayer check
+on:
+  push:
+    branches: [qa/network-vt-1592ec1]
+permissions:
+  contents: read
+jobs:
+  test-id:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      topic: ${{ steps.scope.outputs.topic }}
+    steps:
+      - id: scope
+        run: echo "topic=$(openssl rand -hex 28)" >> "$GITHUB_OUTPUT"
+  browser:
+    needs: test-id
+    strategy:
+      fail-fast: false
+      matrix:
+        location: [pair, remote]
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.55.0
+      - run: node network-check.cjs
+        env:
+          LOCATION: ${{ matrix.location }}
+          SCOPE: ${{ needs.test-id.outputs.topic }}
+          CHROME: /usr/bin/google-chrome
