@@ -7,7 +7,7 @@
 <meta name="description" content="电脑版。登上逐浪号航母，弹射起飞，飞往广工大学城。练习着舰，驾驶救援艇，或与好友探索校园。">
 <link rel="canonical" href="https://locoaliensz.github.io/gdut-rush/">
 <link rel="preload" href="assets/0a5ac559a309f4131c18.webp" as="image" fetchpriority="high">
-<link rel="preload" href="assets/5f76593b45faed5bc57a.js" as="script" fetchpriority="high">
+<link rel="preload" href="assets/2e0ef24e582b0afb373c.js" as="script" fetchpriority="high">
 <title>广工天际线 · 破浪</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b3578'/%3E%3Cpath fill='%23ffe044' d='M7 41h50Q50 59 32 59T7 41M8 37a24 18 0 0 1 48 0M21 5h5l-2 10h-5m14-9h5l-2 9h-5m13-7h5l-2 8h-5'/%3E%3C/svg%3E">
 <style>
@@ -2455,7 +2455,7 @@ Additional glyphs / Noto Sans CJK SC. Copyright 2014–2021 Adobe and Google. SI
  const timer=setTimeout(()=>{el.textContent='仍在下载游戏，请稍候…'},8000);
  const fail=()=>{
    clearTimeout(timer);el.className='err';
-   el.innerHTML='游戏加载失败 <a href="?retry='+Date.now()+'">重新加载</a> <a href="assets/c7557de57694ac2d0b50.html" download="GDUT-Breakwater.html">下载单机文件</a>';
+   el.innerHTML='游戏加载失败 <a href="?retry='+Date.now()+'">重新加载</a> <a href="assets/6e86523310b9e4a7dc45.html" download="GDUT-Breakwater.html">下载单机文件</a>';
  };
  const engine=document.createElement('script');
  engine.onload=()=>{
@@ -2464,32 +2464,9 @@ Additional glyphs / Noto Sans CJK SC. Copyright 2014–2021 Adobe and Google. SI
    performance.mark('breakwater-ready');
  };
  engine.onerror=fail;
- engine.src="assets/5f76593b45faed5bc57a.js";
+ engine.src="assets/2e0ef24e582b0afb373c.js";
  document.head.append(engine);
 })();
-</script>
-<script>
-// Only a visible load of the original hosted game counts. No identifiers,
- // gameplay events, referrer or cookies. The counter is never awaited by play.
-(()=>{
-  if(location.origin!=='https://locoaliensz.github.io'||!/^\/gdut-rush\/(?:index\.html)?$/.test(location.pathname)||window.self!==window.top)return;
-  const record=()=>{
-    if(document.visibilityState!=='visible'||document.prerendering||window.gdutVisitSent)return;
-    window.gdutVisitSent=true;
-    document.removeEventListener('visibilitychange',record);
-    document.removeEventListener('prerenderingchange',record);
-    const day=new Date(Date.now()+28800000).toISOString().slice(0,10).replaceAll('-','');
-    for(const key of ['total',day]){
-      fetch('https://countapi.mileshilliard.com/api/v1/hit/gdut_rush_519c8fc1_'+key,{
-        credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',priority:'low',keepalive:true
-      }).catch(()=>{});
-    }
-  };
-  document.addEventListener('visibilitychange',record);
-  document.addEventListener('prerenderingchange',record);
-  record();
-})();
-
 </script>
 </body>
 </html>
