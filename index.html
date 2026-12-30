@@ -7,8 +7,8 @@
 <meta name="description" content="电脑版。登上逐浪号航母，弹射起飞，飞往广工大学城。练习着舰，驾驶救援艇，或与好友探索校园。">
 <link rel="canonical" href="https://locoaliensz.github.io/gdut-rush/">
 <link rel="preload" href="assets/0a5ac559a309f4131c18.webp" as="image" fetchpriority="high">
-<link rel="preload" href="assets/6241dbbb39e657d680b8.js" as="script" fetchpriority="high">
-<title>广工天际线 · 放飞</title>
+<link rel="preload" href="assets/5f76593b45faed5bc57a.js" as="script" fetchpriority="high">
+<title>广工天际线 · 破浪</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b3578'/%3E%3Cpath fill='%23ffe044' d='M7 41h50Q50 59 32 59T7 41M8 37a24 18 0 0 1 48 0M21 5h5l-2 10h-5m14-9h5l-2 9h-5m13-7h5l-2 8h-5'/%3E%3C/svg%3E">
 <style>
 @font-face{font-family:Campus;src:url(assets/60c55575337ccc1e732a.woff) format("woff");font-weight:100 1000;font-display:swap}
@@ -1573,6 +1573,34 @@ body[data-state=play].establish #hud,body[data-state=play].establish #solar{visi
 
 
 </style><style>
+
+#hud #bhHelmAction{
+ position:absolute;z-index:5;left:var(--edge);top:calc(var(--top) + 4.93em);
+ display:flex;align-items:center;gap:.56em;pointer-events:auto;touch-action:manipulation;
+ padding:.66em .88em;min-height:3.18em;border-radius:.81em;
+ font:800 1em/1.25 var(--body);letter-spacing:.025em;white-space:nowrap;
+ background:linear-gradient(120deg,#ffe895,#ffc444);color:#07263e;
+ border:1px solid #fff3c5;box-shadow:0 2px 5px #061e3459;cursor:pointer;
+}
+#hud #bhHelmAction svg{width:1.56em;height:1.56em}
+#hud #bhHelmAction kbd{color:#fff;background:#11324a;font-size:.93em;padding:.13em .43em;border:0;box-shadow:none;line-height:1.32}
+#hud #bhHelmAction small{font-size:.82em;font-weight:700;border-left:1px solid currentColor;padding-left:.67em}
+#hud #bhHelmAction[data-command=pass],#hud #bhHelmAction[data-command=busy],#hud #bhHelmAction[data-command=wait]{background:#092840ee;color:#edfaff;border-color:#b2ecff95}
+#hud #bhHelmAction:is([data-command=pass],[data-command=busy],[data-command=wait]) svg{color:#8deaff}
+#hud #bhHelmAction:is([data-command=pass],[data-command=busy]) kbd{background:#d9f6ff;color:#08243a}
+#hud #bhHelmAction:disabled{opacity:.88;cursor:wait}
+#hud #bhHelmAction:hover:not(:disabled){filter:brightness(1.08);border-color:#fff}
+#hud #bhHelmAction:active:not(:disabled){transform:translateY(1px)}
+#hud #bhHelmAction:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#hud #bhHelmAction[hidden],#hud.flFollow #bhHelmAction,#hud #bhHelmAction [hidden],#hud[data-embark="1"] #bhHelmAction{display:none!important}
+#hud[data-command] :is(#radio,#airBoss){top:calc(var(--top) + 10.2em)}
+@media(max-width:670px){
+ #hud #bhHelmAction{font-size:11px;top:calc(var(--top) + 4.73em);gap:.45em;min-height:3.44em}
+ #hud #bhHelmAction small{display:none}
+ #hud[data-helm] #bhHelp{white-space:normal;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - var(--mapsize) - 3.5em);gap:.46em .82em}
+ #hud[data-helm] #bhConsole{bottom:8.3em;font-size:10px}
+}
+
 #bhHelp,#bhConsole{display:none;pointer-events:none;position:absolute;color:#e6f3f9;text-shadow:0 1px 2px #020913;background:linear-gradient(118deg,#071b2de8,#0e283de8);border:1px solid #a7d3ea5c;box-shadow:0 .3em 1em #00112636,inset 0 1px #c9ecff1a;border-radius:.85em;line-height:1.45;font-size:clamp(12px,1.05vw,19px)}
 #hud[data-helm] :is(#readout,#keyHints,#prompt,#take,#reticle,#sight,#flightHud,#skyFlight,#clock,#waterFire){display:none!important}
 #hud[data-helm] #bhHelp{display:flex;gap:1em;bottom:1.5em;left:50%;transform:translateX(-50%);padding:.58em 1.1em;white-space:nowrap;font-size:clamp(11px,.92vw,17px);align-items:center}
@@ -1978,7 +2006,7 @@ body #home{--orange:#ffde91;background:#2176af}
     <span>GDUT RUSH</span>
   </div>
   <h1 aria-label="广工天际线">广工天际线</h1>
-  <div class="bwBrand"><strong>放飞</strong><span>FLIGHTLINE</span></div>
+  <div class="bwBrand"><strong>破浪</strong><span>BREAKWATER</span></div>
   <div class="bwPicker"><div class="bwPickLabel"><strong>选择角色</strong><button type="button">查看造型　↗</button></div><div class="bwFaces"><button data-bw-id="0" type="button"><img alt="" src="assets/75448d2056596f5a10d3.webp"><span>意大利面</span></button><button data-bw-id="1" type="button"><img alt="" src="assets/4a1426959d3b7a71c207.webp"><span>多喝热水</span></button><button data-bw-id="2" type="button"><img alt="" src="assets/6d893feb81c484f5cbb9.webp"><span>地球人</span></button><button data-bw-id="3" type="button"><img alt="" src="assets/9362ca1ba84c3c89dc16.webp"><span>桃桃</span></button><button data-bw-id="4" type="button"><img alt="" src="assets/ff0c0a67a91b9fd1098c.webp"><span>一二</span></button></div></div>
   <nav class="actions skyMenu" aria-label="主菜单">
     <button class="bwLead" id="start"><i data-icon="plane"></i><span>航母起飞</span><em>ENTER　↵</em></button>
@@ -2113,6 +2141,14 @@ body #home{--orange:#ffde91;background:#2176af}
 </section>
 <section id="hud" hidden>
       <div id="bhBridge" aria-hidden="true"><i></i><i></i><canvas id="bhBridgeTape" width="864" height="60"></canvas></div>
+
+      <button type="button" id="bhHelmAction" hidden>
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2">
+          <circle cx="12" cy="12" r="7.6"/><circle cx="12" cy="12" r="2.1"/>
+          <path d="M12 1v8.8M12 14.2V23M1 12h8.8M14.2 12H23M4.2 4.2l6.2 6.2M13.6 13.6l6.2 6.2M19.8 4.2l-6.2 6.2M10.4 13.6l-6.2 6.2"/>
+        </svg>
+        <span></span><kbd>K</kbd><small hidden>L 释放鼠标</small>
+      </button>
       <aside id="bhConsole">
         <div class="bhHydro">
           <span>航向　HDG<strong id="bhHDG"></strong></span>
@@ -2419,18 +2455,41 @@ Additional glyphs / Noto Sans CJK SC. Copyright 2014–2021 Adobe and Google. SI
  const timer=setTimeout(()=>{el.textContent='仍在下载游戏，请稍候…'},8000);
  const fail=()=>{
    clearTimeout(timer);el.className='err';
-   el.innerHTML='游戏加载失败 <a href="?retry='+Date.now()+'">重新加载</a> <a href="assets/8de108900fd1a0bad7e7.html" download="GDUT-Flightline.html">下载单机文件</a>';
+   el.innerHTML='游戏加载失败 <a href="?retry='+Date.now()+'">重新加载</a> <a href="assets/c7557de57694ac2d0b50.html" download="GDUT-Breakwater.html">下载单机文件</a>';
  };
  const engine=document.createElement('script');
  engine.onload=()=>{
    if(!document.getElementById('bwRoom'))return fail();
    clearTimeout(timer);el.remove();home.removeAttribute('inert');home.removeAttribute('aria-busy');
-   performance.mark('flightline-ready');
+   performance.mark('breakwater-ready');
  };
  engine.onerror=fail;
- engine.src="assets/6241dbbb39e657d680b8.js";
+ engine.src="assets/5f76593b45faed5bc57a.js";
  document.head.append(engine);
 })();
+</script>
+<script>
+// Only a visible load of the original hosted game counts. No identifiers,
+ // gameplay events, referrer or cookies. The counter is never awaited by play.
+(()=>{
+  if(location.origin!=='https://locoaliensz.github.io'||!/^\/gdut-rush\/(?:index\.html)?$/.test(location.pathname)||window.self!==window.top)return;
+  const record=()=>{
+    if(document.visibilityState!=='visible'||document.prerendering||window.gdutVisitSent)return;
+    window.gdutVisitSent=true;
+    document.removeEventListener('visibilitychange',record);
+    document.removeEventListener('prerenderingchange',record);
+    const day=new Date(Date.now()+28800000).toISOString().slice(0,10).replaceAll('-','');
+    for(const key of ['total',day]){
+      fetch('https://countapi.mileshilliard.com/api/v1/hit/gdut_rush_519c8fc1_'+key,{
+        credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',priority:'low',keepalive:true
+      }).catch(()=>{});
+    }
+  };
+  document.addEventListener('visibilitychange',record);
+  document.addEventListener('prerenderingchange',record);
+  record();
+})();
+
 </script>
 </body>
 </html>
